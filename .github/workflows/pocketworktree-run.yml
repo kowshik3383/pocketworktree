@@ -1,0 +1,60 @@
+name: PocketWorktree Run
+run-name: PocketWorktree run ${{ inputs.task_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      task_id:
+        required: true
+        type: string
+      base:
+        required: true
+        type: string
+      prompt:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the workflow code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          path: control
+      - name: Check out the target branch
+        uses: actions/checkout@v4
+        with:
+          ref: refs/heads/${{ inputs.base }}
+          persist-credentials: false
+          path: target
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the OpenCode sandbox
+        run: docker build --tag pocketworktree-worker --file control/cloud/Dockerfile control/cloud
+      - name: Run the task and capture the review
+        env:
+          POCKET_TASK_ID: ${{ inputs.task_id }}
+          POCKET_BASE: ${{ inputs.base }}
+          POCKET_PROMPT: ${{ inputs.prompt }}
+          POCKET_MODEL: ${{ vars.POCKET_MODEL }}
+          POCKET_CHECK: ${{ vars.POCKET_CHECK }}
+          POCKET_PROVIDER_KEY: ${{ secrets.POCKET_PROVIDER_KEY }}
+        run: node control/cloud/run.mjs target "${{ runner.temp }}/pocket-checkout" "${{ runner.temp }}/pocket-result"
+      - name: Upload the review
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocket-review
+          path: |
+            ${{ runner.temp }}/pocket-result/result.json
+            ${{ runner.temp }}/pocket-result/review.patch
+            ${{ runner.temp }}/pocket-result/activity.txt
+          if-no-files-found: error
+          retention-days: 7
