@@ -1,5 +1,7 @@
 # PocketWorktree
 
+[Open PocketWorktree Cloud](https://pocketworktree-cloud.plainleopard8.chatgpt.site) or follow the [GitHub Actions setup](cloud/README.md) to connect a test repository.
+
 Run OpenCode on your own machine from your phone. Queue coding tasks, follow their progress, and review Git patches from a private, self-hosted dashboard.
 
 ## Start on your machine

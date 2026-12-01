@@ -1,0 +1,74 @@
+name: PocketWorktree Publish
+run-name: PocketWorktree publish ${{ inputs.task_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      task_id:
+        required: true
+        type: string
+      source_run:
+        required: true
+        type: string
+      digest:
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: pocket-publish-${{ inputs.task_id }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the workflow code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          path: control
+      - name: Verify the source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+          TASK_ID: ${{ inputs.task_id }}
+        run: |
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ && "$TASK_ID" =~ ^[0-9a-f-]{36}$ ]]
+          workflow_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pocketworktree-run.yml" --jq .id)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" | jq -e \
+            --argjson workflow_id "$workflow_id" \
+            --arg title "PocketWorktree run $TASK_ID" \
+            '.display_title == $title and .conclusion == "success" and .event == "workflow_dispatch" and .workflow_id == $workflow_id'
+      - name: Download the reviewed changes
+        uses: actions/download-artifact@v4
+        with:
+          name: pocket-review
+          run-id: ${{ inputs.source_run }}
+          github-token: ${{ github.token }}
+          path: review
+      - name: Create a GitHub App token when configured
+        if: ${{ vars.POCKET_APP_ID != '' }}
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.POCKET_APP_ID }}
+          private-key: ${{ secrets.POCKET_APP_PRIVATE_KEY }}
+      - name: Check out the repository for publishing
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token || github.token }}
+          path: publish
+      - name: Create the commit and pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          TASK_ID: ${{ inputs.task_id }}
+          DIGEST: ${{ inputs.digest }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+        run: bash control/cloud/publish.sh publish review
