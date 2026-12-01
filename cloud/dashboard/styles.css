@@ -83,3 +83,10 @@ dialog .hint{margin:.65rem 0}
 [hidden]{display:none!important}
 @media(max-width:720px){main{padding-top:1.6rem}.workspace{grid-template-columns:1fr}.tasks{max-height:12rem;overflow:auto}.intro{align-items:start}.intro .primary{white-space:nowrap}.mode{display:none}.detail-head,.content{padding-left:.85rem;padding-right:.85rem}}
 @media(max-width:369px){.intro{flex-wrap:wrap}.connection button{font-size:.8rem;padding:.45rem}}
+
+.repo-list{display:grid;gap:.45rem;max-height:min(48dvh,25rem);overflow:auto;padding:.2rem .15rem .45rem}
+.repo-choice{display:flex;justify-content:space-between;align-items:center;gap:.7rem;text-align:left;background:#202630;min-width:0;width:100%}
+.repo-choice:hover:not(:disabled){background:#293641;border-color:#536576}
+.repo-choice strong{min-width:0;overflow-wrap:anywhere}
+.repo-choice:disabled{cursor:default}
+@media(max-width:570px){.connection{gap:.35rem;flex-wrap:wrap;justify-content:flex-end}.connection button{font-size:.8rem;padding:.45rem}.top{padding-inline:.75rem}}

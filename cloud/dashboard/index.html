@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="brand" href="/" aria-label="PocketWorktree home"><span class="mark" aria-hidden="true">⌘</span><span>PocketWorktree<small>Cloud</small></span></a>
-  <div class="connection"><span id="mode" class="mode">Demo workspace</span><button id="connect" class="secondary" type="button">Connect GitHub</button></div>
+  <div class="connection"><span id="mode" class="mode">Demo workspace</span><button id="repositories" class="secondary" type="button" hidden>Repositories</button><button id="connect" class="secondary" type="button">Connect GitHub</button></div>
 </header>
 <main>
   <section class="intro">
@@ -29,22 +29,32 @@
   </div>
   <footer><a href="https://github.com/kowshik3383/pocketworktree" target="_blank" rel="noopener noreferrer">View source on GitHub</a><span>Powered by OpenCode</span></footer>
 </main>
-<dialog id="task-dialog">
+<dialog id="repo-dialog" aria-labelledby="repo-title">
+  <div class="dialog-head"><h2 id="repo-title">Choose a repository</h2><button class="icon close" type="button" aria-label="Close">×</button></div>
+  <label for="repo-search">Search repositories</label><input id="repo-search" type="search" placeholder="Search by owner or name" autocomplete="off">
+  <p id="repo-status" class="hint" role="status"></p>
+  <div id="repo-list" class="repo-list"></div>
+</dialog>
+<dialog id="task-dialog" aria-labelledby="task-title">
   <form id="task-form">
-    <div class="dialog-head"><h2>New coding task</h2><button class="icon close" type="button" aria-label="Close">×</button></div>
-    <label for="repo">Repository</label><input id="repo" placeholder="owner/repository" required autocomplete="off">
-    <label for="base">Base branch</label><input id="base" value="main" required autocomplete="off">
+    <div class="dialog-head"><h2 id="task-title">New coding task</h2><button class="icon close" type="button" aria-label="Close">×</button></div>
+    <label for="repo">Repository</label><input id="repo" readonly>
+    <div id="demo-branch"><label for="base">Base branch</label><input id="base" value="main" autocomplete="off"></div>
+    <div id="live-branch" hidden><label for="branch-select">Base branch</label><select id="branch-select"></select><p id="branch-hint" class="hint" role="status"></p></div>
     <label for="prompt">What should OpenCode change?</label><textarea id="prompt" rows="5" maxlength="4000" required placeholder="Describe the change and how to verify it"></textarea>
-    <p id="task-hint" class="hint"></p><p class="form-error" id="task-error" role="alert"></p>
-    <div class="dialog-actions"><button id="sample" class="secondary" type="button">Use sample task</button><button id="submit" class="primary" type="submit">Run task</button></div>
+    <p id="task-hint" class="hint" role="status"></p>
+    <p id="task-setup" class="hint" hidden><a href="https://github.com/kowshik3383/pocketworktree/blob/feat/pocketworktree-cloud/cloud/README.md" target="_blank" rel="noopener noreferrer">PocketWorktree setup guide</a></p>
+    <p class="form-error" id="task-error" role="alert"></p>
+    <div class="dialog-actions"><button id="switch-repo" class="secondary" type="button" hidden>Change repository</button><button id="sample" class="secondary" type="button">Use sample task</button><button id="submit" class="primary" type="submit">Run task</button></div>
   </form>
 </dialog>
 <dialog id="connect-dialog">
   <form id="connect-form">
     <div class="dialog-head"><h2>Connect GitHub</h2><button class="icon close" type="button" aria-label="Close">×</button></div>
-    <p class="hint">Use a fine-grained GitHub token scoped to your test repositories with Actions read/write and Pull requests read access. The token is held in memory for this session.</p>
+    <p class="hint">Use a fine-grained GitHub token scoped to your test repositories with Contents read, Actions read/write, and Pull requests read access. The token is held in memory for this session.</p>
     <label for="token">GitHub token</label><input id="token" type="password" required autocomplete="off" spellcheck="false">
     <p class="hint">Install the PocketWorktree workflows and set a model provider before dispatching live tasks. <a href="https://github.com/kowshik3383/pocketworktree/blob/feat/pocketworktree-cloud/cloud/README.md" target="_blank" rel="noopener noreferrer">Setup guide</a></p>
+    <p id="connect-status" class="hint" role="status"></p>
     <p id="connect-error" class="form-error" role="alert"></p>
     <div class="dialog-actions"><button class="primary" id="connect-submit" type="submit">Connect</button></div>
   </form>

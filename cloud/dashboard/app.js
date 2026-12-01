@@ -1,5 +1,8 @@
 const $ = (id) => document.getElementById(id);
-const state = { token: '', login: '', selected: '', tab: 'activity', polling: false };
+const state = {
+  token: '', login: '', selected: '', tab: 'activity', polling: false,
+  repositories: [], connection: null, taskSetup: null,
+};
 const statuses = {
   queued: 'Queued', running: 'Running', ready: 'Ready for review', publishing: 'Opening PR',
   published: 'PR opened', failed: 'Failed', cancelled: 'Cancelled', empty: 'No changes',
@@ -90,7 +93,8 @@ function setStatus(task, value, error) {
 
 function render() {
   $('mode').textContent = hasGitHub() ? '@' + state.login : 'Demo workspace';
-  $('connect').textContent = hasGitHub() ? 'Disconnect GitHub' : 'Connect GitHub';
+  $('connect').textContent = hasGitHub() ? 'Disconnect' : 'Connect GitHub';
+  $('repositories').hidden = !hasGitHub();
   const filter = $('filter').value;
   const tasks = tasksForMode();
   const visible = tasks.filter(task => filter === 'all' || filter === task.status ||
@@ -246,9 +250,24 @@ async function github(path, { token = state.token, ...options } = {}) {
       ...(options.body ? {'Content-Type': 'application/json'} : {}),
     },
   });
-  const data = response.status === 204 ? null : await response.json();
-  if (!response.ok) throw new Error('GitHub ' + response.status + ' · ' + (data?.message || response.statusText));
+  const data = response.status === 204 ? null : await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = new Error('GitHub ' + response.status + ' · ' + (data?.message || response.statusText));
+    error.status = response.status;
+    throw error;
+  }
   return data;
+}
+
+async function githubList(path, options) {
+  const items = [];
+  const separator = path.includes('?') ? '&' : '?';
+  for (let page = 1; ; page++) {
+    const batch = await github(path + separator + 'per_page=100&page=' + page, options);
+    if (!Array.isArray(batch)) throw new Error('GitHub returned an invalid list.');
+    items.push(...batch);
+    if (batch.length < 100) return items;
+  }
 }
 
 async function dispatch(task, verb, inputs) {
@@ -378,35 +397,127 @@ async function cancelTask(task, control) {
 }
 
 $('filter').addEventListener('change', render);
-$('new').addEventListener('click', () => {
-  const previous = tasksForMode()[0];
-  $('repo').value = previous?.repo || (hasGitHub() ? '' : demoRepo);
-  $('base').value = previous?.base || 'main';
+function renderRepositories() {
+  const query = $('repo-search').value.trim().toLowerCase();
+  const repositories = state.repositories.filter(repo => repo.full_name.toLowerCase().includes(query));
+  const list = $('repo-list');
+  list.replaceChildren();
+  for (const repo of repositories) {
+    const row = button('', () => {
+      $('repo-dialog').close();
+      openTask(repo);
+    }, 'repo-choice');
+    row.disabled = Boolean(repo.archived || repo.disabled);
+    const details = repo.archived ? 'Archived' : repo.disabled ? 'Disabled' : repo.private ? 'Private' : 'Public';
+    row.append(node('strong', repo.full_name), node('span', details, 'hint'));
+    list.append(row);
+  }
+  $('repo-status').textContent = repositories.length
+    ? repositories.length + (repositories.length === 1 ? ' repository' : ' repositories')
+    : query ? 'No repositories match your search.' : 'This token has no repositories. Check its repository access in GitHub.';
+}
+
+function openRepositoryPicker() {
+  $('repo-search').value = '';
+  renderRepositories();
+  $('repo-dialog').showModal();
+}
+
+async function openTask(repo) {
+  const live = Boolean(repo);
+  $('repo').value = repo?.full_name || demoRepo;
+  $('base').value = 'main';
   $('prompt').value = '';
-  $('sample').hidden = hasGitHub();
-  $('task-hint').textContent = hasGitHub() ? 'The selected repository must have both PocketWorktree workflows on its default branch.' : 'This task runs in demo mode.';
+  $('sample').hidden = live;
+  $('switch-repo').hidden = !live;
+  $('demo-branch').hidden = live;
+  $('live-branch').hidden = !live;
+  $('branch-hint').textContent = '';
+  $('task-hint').textContent = live ? 'Checking PocketWorktree workflows…' : 'This task runs in demo mode.';
   $('task-error').textContent = '';
+  $('task-setup').hidden = true;
+  $('submit').disabled = live;
   $('task-dialog').showModal();
+  if (!live) return;
+
+  const controller = new AbortController();
+  const setup = { repo, controller, ready: false };
+  state.taskSetup = setup;
+  const options = { token: state.token, signal: controller.signal };
+  const branch = $('branch-select');
+  branch.replaceChildren(new Option(repo.default_branch, repo.default_branch));
+  branch.disabled = true;
+  $('branch-hint').textContent = 'Loading branches…';
+
+  const branches = githubList('/repos/' + repo.full_name + '/branches', options).then((items) => {
+    if (state.taskSetup !== setup) return;
+    const names = [...new Set([repo.default_branch, ...items.map(item => item.name)])];
+    branch.replaceChildren(...names.map(name => new Option(name, name)));
+    branch.disabled = false;
+    $('branch-hint').textContent = '';
+  }, (error) => {
+    if (state.taskSetup !== setup) return;
+    branch.disabled = false;
+    $('branch-hint').textContent = [403, 404].includes(error.status)
+      ? 'Only the default branch is available. Give the token Contents read access to list branches.'
+      : 'Could not load branches. You can run on the default branch or reopen this repository to retry.';
+  });
+
+  const workflows = Promise.all(['run', 'publish'].map(verb => github(workflowPath(repo.full_name, verb), options)))
+    .then((items) => {
+      if (items.some(item => item?.state !== 'active')) throw new Error('Enable both PocketWorktree workflows in GitHub Actions.');
+      if (state.taskSetup !== setup) return;
+      setup.ready = true;
+      $('task-hint').textContent = 'OpenCode will run in GitHub Actions. You can review the diff before opening a PR.';
+      $('submit').disabled = false;
+    }).catch((error) => {
+      if (state.taskSetup !== setup) return;
+      $('task-hint').textContent = error.status === 404
+        ? 'PocketWorktree workflows could not be found. Check the default branch and the token’s Actions access.'
+        : error.status === 403
+          ? 'GitHub did not grant access to Actions. Check the token’s Actions permissions.'
+          : error.message;
+      $('task-setup').hidden = false;
+    });
+  await Promise.all([branches, workflows]);
+}
+
+$('repo-search').addEventListener('input', renderRepositories);
+$('repositories').addEventListener('click', openRepositoryPicker);
+$('new').addEventListener('click', () => {
+  if (hasGitHub()) openRepositoryPicker();
+  else openTask();
+});
+$('switch-repo').addEventListener('click', () => {
+  $('task-dialog').close();
+  openRepositoryPicker();
+});
+$('task-dialog').addEventListener('close', () => {
+  if ($('task-dialog').open) return;
+  state.taskSetup?.controller.abort();
+  state.taskSetup = null;
 });
 $('sample').addEventListener('click', () => {
   $('prompt').value = seed[0].prompt;
 });
 $('task-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const repo = $('repo').value.trim();
-  const base = $('base').value.trim();
+  const live = hasGitHub();
+  const setup = state.taskSetup;
+  if (live && !setup?.ready) return;
+  const repo = live ? setup.repo.full_name : demoRepo;
+  const base = (live ? $('branch-select').value : $('base').value).trim();
   const prompt = $('prompt').value.trim();
-  if (!/^[a-z\d][a-z\d-]{0,38}\/[a-z\d._-]{1,100}$/i.test(repo) || !base || !prompt) {
-    $('task-error').textContent = 'Enter owner/repository, a base branch, and a task description.';
+  if (!base || !prompt) {
+    $('task-error').textContent = 'Choose a base branch and enter a task description.';
     return;
   }
-  const task = { id: crypto.randomUUID(), repo, base, prompt, demo: !hasGitHub(), login: state.login, created: Date.now(), status: 'queued' };
+  const task = { id: crypto.randomUUID(), repo, base, prompt, demo: !live, login: state.login, created: Date.now(), status: 'queued' };
   $('submit').disabled = true;
   $('task-error').textContent = '';
   try {
     if (!task.demo) {
-      const repository = await github('/repos/' + repo);
-      task.workflowRef = repository.default_branch;
+      task.workflowRef = setup.repo.default_branch;
       const { workflow_run_id } = await dispatch(task, 'run', { base, prompt }) || {};
       task.runId = workflow_run_id || null;
     }
@@ -444,6 +555,7 @@ $('connect').addEventListener('click', () => {
   if (hasGitHub()) {
     state.token = '';
     state.login = '';
+    state.repositories = [];
     for (const task of allTasks.filter(task => !task.demo)) {
       for (const field of ['patch', 'files', 'checks', 'digest', 'activity']) delete task[field];
     }
@@ -452,35 +564,58 @@ $('connect').addEventListener('click', () => {
     return;
   }
   $('connect-error').textContent = '';
+  $('connect-status').textContent = '';
   $('token').value = '';
   $('connect-dialog').showModal();
 });
 $('connect-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const token = $('token').value.trim();
+  if (!token) return;
+  const controller = new AbortController();
+  state.connection = controller;
+  const options = { token, signal: controller.signal };
   $('connect-submit').disabled = true;
   $('connect-error').textContent = '';
+  $('connect-status').textContent = 'Loading your GitHub repositories…';
   try {
-    const user = await github('/user', { token });
+    const [user, repos] = await Promise.all([
+      github('/user', options),
+      githubList('/user/repos?visibility=all&affiliation=owner,collaborator,organization_member&sort=full_name', options),
+    ]);
+    if (state.connection !== controller || !$('connect-dialog').open) return;
+    if (!user?.login) throw new Error('GitHub did not return an account for this token.');
     state.token = token;
     state.login = user.login;
+    state.repositories = [...new Map(repos.map(repo => [repo.full_name, repo])).values()]
+      .sort((a, b) => a.full_name.localeCompare(b.full_name));
     $('token').value = '';
     $('connect-dialog').close();
     $('filter').value = 'all';
     message();
     render();
+    openRepositoryPicker();
     poll();
   } catch (error) {
-    $('connect-error').textContent = error.message;
+    if (state.connection === controller && $('connect-dialog').open) $('connect-error').textContent = error.message;
   } finally {
-    $('connect-submit').disabled = false;
+    controller.abort();
+    if (state.connection === controller) {
+      state.connection = null;
+      $('connect-submit').disabled = false;
+      $('connect-status').textContent = '';
+    }
   }
 });
 
 for (const control of document.querySelectorAll('.close')) {
   control.addEventListener('click', () => control.closest('dialog').close());
 }
-$('connect-dialog').addEventListener('close', () => { $('token').value = ''; });
+$('connect-dialog').addEventListener('close', () => {
+  if ($('connect-dialog').open) return;
+  state.connection?.abort();
+  $('token').value = '';
+});
 setInterval(poll, 6000);
 for (const task of allTasks.filter(task => task.demo && active.has(task.status))) {
   task.status = 'queued';
