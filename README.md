@@ -36,7 +36,7 @@ For example, if you already use Tailscale, configure [Tailscale Serve](https://t
 - Run the API and OpenCode from a dedicated OS account or an isolated host with access to only the registered projects. Use trusted local repos. A Git worktree provides a separate checkout, and OS permissions control what the agent can read and execute. Keep credentials and production secrets out of that account.
 - The worker runs `opencode run` in the checkout with the configured Ollama model and captures JSON output for activity. Pin and test your installed CLI build before relying on it for unattended runs. No separate OpenCode web server is required.
 - Job records, logs, patches, and worktrees are stored under `POCKETWORKTREE_DATA_DIR`. Review and remove old worktrees manually with `git worktree list` and `git worktree remove` from the registered repository. Preserve any changes you need before removing a checkout.
-- If the API restarts with a job in progress, the queue pauses. Verify the old OpenCode process and its child commands have stopped. Restart once with `POCKETWORKTREE_RESUME_INTERRUPTED=1` to mark the interrupted job failed and resume queued jobs. Remove the flag for normal starts.
+- If the API stops with a job in progress, the next start shows that job as interrupted and pauses the queue. Verify the old OpenCode process and its child commands have stopped. Restart once with `POCKETWORKTREE_RESUME_INTERRUPTED=1` to mark the interrupted job failed and resume queued jobs. PocketWorktree keeps any patch it already captured and does not rerun the interrupted job automatically. Remove the flag for normal starts.
 - Owner sessions expire after 12 hours or when the API restarts. Prompt and log data are stored on the host.
 
 ## Verify

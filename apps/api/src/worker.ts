@@ -5,6 +5,8 @@ import type { loadConfig } from "./config";
 import { runCommand } from "./process";
 import { claimJob, type Job } from "./store";
 
+const hostShutdown = Symbol("host shutdown");
+
 type Config = ReturnType<typeof loadConfig>;
 type CheckResult = { name: string; code: number | null; error?: string };
 
@@ -22,14 +24,18 @@ export class Worker {
       WHERE status = 'running'
     `);
     if (process.env.POCKETWORKTREE_RESUME_INTERRUPTED === "1") {
-      this.db.exec("UPDATE jobs SET status = 'failed' WHERE status = 'interrupted'");
+      this.db.exec(`
+        UPDATE jobs SET status = 'failed',
+          error = 'The host interrupted this task. The task was not rerun when the queue resumed.'
+        WHERE status = 'interrupted'
+      `);
     }
     this.interval = setInterval(() => this.tick(), 750);
   }
 
   async stop() {
     clearInterval(this.interval);
-    this.active?.controller.abort();
+    this.active?.controller.abort(hostShutdown);
     await this.current;
   }
 
@@ -159,7 +165,13 @@ export class Worker {
       }
     }
 
-    const status = signal.aborted ? "cancelled" : failure ? "failed" : "completed";
+    let status = failure ? "failed" : "completed";
+    if (signal.reason === hostShutdown) {
+      status = "interrupted";
+      failure = "The host shut down during this task. Verify its processes have stopped before resuming the queue.";
+    } else if (signal.aborted) {
+      status = "cancelled";
+    }
     this.db.prepare(`
       UPDATE jobs SET status = ?, phase = NULL, error = ?, checks = ?, files = ?, hasPatch = ?
       WHERE id = ?

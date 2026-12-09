@@ -82,6 +82,7 @@ function JobDetail({ job, onCancel, onRetry, onError }: {
       <p className="prompt">{job.prompt}</p>
       {job.baseCommit && <p>Base commit <code>{job.baseCommit.slice(0, 12)}</code></p>}
       {job.error && <p className="error">{job.error}</p>}
+      {job.status === "interrupted" && <p>The task stopped when the host shut down. Its checkout may be available on the host.</p>}
       {active && <button type="button" className="secondary" disabled={job.cancelRequested} onClick={onCancel}>
         {job.cancelRequested ? "Stopping…" : "Cancel task"}
       </button>}
@@ -234,7 +235,14 @@ export default function Dashboard() {
         <button disabled={pending}>Sign in</button>
       </form>}
       {signedIn && <>
-        {queue.blocked && <p role="alert" className="error">The queue is paused after a host interruption. Check the host before resuming.</p>}
+        {queue.blocked && <section aria-label="Queue recovery">
+          <p role="alert" className="error">Queue paused after a host interruption. Queued tasks will wait.</p>
+          <ol>
+            <li>On the host, verify that OpenCode and any child commands from the interrupted task have stopped.</li>
+            <li>Restart the API once with <code>POCKETWORKTREE_RESUME_INTERRUPTED=1</code>.</li>
+            <li>Remove the flag for subsequent starts. The interrupted task is marked failed and can be reviewed separately.</li>
+          </ol>
+        </section>}
         <form onSubmit={submit}>
           <label htmlFor="repo">Repository</label>
           <select id="repo" value={repoId} onChange={(event) => setRepoId(event.target.value)} disabled={pending}>
